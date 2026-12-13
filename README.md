@@ -20,6 +20,7 @@
   * [Usage](#usage)
     * [Install package](#install-package)
     * [Import and use](#import-and-use)
+    * [Authentication](#authentication)
     * [Composables](#composables)
       * [useConvexClient](#useconvexclient)
       * [useConvexQuery](#useconvexquery)
@@ -36,6 +37,7 @@
 + 👌 Supports Convex realtime queries
 + 🔄️ SSR and SSG support via suspense
 + 🎉 Optimistic updates for mutations
++ 🔐 Works with your own auth provider (Clerk, Auth0, custom OIDC)
 
 ## Usage
 
@@ -68,6 +70,55 @@ app.use(convexVue, {
 })
 
 app.mount('#app')
+```
+
+### Authentication
+
+`convex-vue` works with any authentication provider that Convex supports, such as Clerk, Auth0, or a custom OpenID Connect / JWT provider. Configure the provider on your Convex deployment first, as described in the [Convex authentication docs](https://docs.convex.dev/auth).
+
+To authenticate the client, pass a token fetcher to `setAuth`. The fetcher must return a fresh ID token (JWT), or `null` when the user is signed out. Call it once during `setup` (for example in your root component), since `useConvexClient` needs an active component instance:
+
+```vue
+<script setup lang="ts">
+import { useAuth } from '@clerk/vue'
+import { useConvexClient } from 'convex-vue'
+
+const client = useConvexClient()
+const { getToken } = useAuth()
+
+client.setAuth(async ({ forceRefreshToken }) => {
+  // getToken resolves to `null` when the user is signed out.
+  return await getToken({ skipCache: forceRefreshToken })
+})
+</script>
+```
+
+The same token fetcher shape works for other providers:
+
+```ts
+// Auth0
+const { getAccessTokenSilently } = useAuth0()
+client.setAuth(async ({ forceRefreshToken }) => {
+  return await getAccessTokenSilently({ cacheMode: forceRefreshToken ? 'off' : 'on' })
+})
+
+// Any custom provider
+client.setAuth(async ({ forceRefreshToken }) => {
+  return await myProvider.getIdToken({ forceRefresh: forceRefreshToken })
+})
+```
+
+- Queries and mutations made with `useConvexQuery` and `useConvexMutation` automatically use the authenticated token.
+- Convex calls the fetcher with `forceRefreshToken: true` when the current token expired. Forward it to your provider so it bypasses its token cache.
+- Pass an `onChange` callback as the second argument to track the authentication state, e.g. `client.setAuth(fetchToken, (isAuthenticated) => { /* ... */ })`.
+- Sign out by passing a fetcher that returns `null`: `client.setAuth(async () => null)`.
+
+For SSR, `setAuth` only covers the websocket client. The server uses the HTTP client instead, so set the token on it before awaiting `suspense()`:
+
+```ts
+import { useConvexHttpClient } from 'convex-vue'
+
+useConvexHttpClient().setAuth(token)
 ```
 
 ### Composables
